@@ -1,0 +1,745 @@
+openapi: 3.1.0
+info:
+  title: WhiteRoom API
+  version: 1.1.0
+  description: 'Governance layer for AI agents: limits, token optimization, and a verifiable audit trail.'
+  termsOfService: https://whiteroom.tech/terms.html
+  contact:
+    name: WhiteRoom
+    email: info@whiteroom.tech
+  license:
+    name: WhiteRoom Terms of Service
+    url: https://whiteroom.tech/terms.html
+security: []
+servers:
+- url: https://proxy.whiteroom.tech
+  description: Production
+paths:
+  "/":
+    get:
+      operationId: getAppInfo
+      summary: Application info
+      security: []
+      responses:
+        '200':
+          description: Basic application metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  app:
+                    type: string
+                    example: White Room
+                  version:
+                    type: string
+                    example: 1.1.0
+                  description:
+                    type: string
+                  author:
+                    type: string
+                  endpoints:
+                    type: array
+                    items:
+                      type: string
+                    example:
+                    - "/health"
+                    - "/api/white-room"
+  "/health":
+    get:
+      operationId: healthCheck
+      summary: Health check
+      security: []
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - status
+                - app
+                - version
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  app:
+                    type: string
+                    example: white-room
+                  version:
+                    type: string
+                    example: 1.1.0
+  "/v1/messages":
+    post:
+      operationId: proxyMessages
+      summary: Anthropic Messages API proxy with governance
+      security:
+      - ApiKeyHeader: []
+      description: >
+        Proxies requests to the upstream Anthropic Messages API while applying WhiteRoom governance. Agents
+        are registered automatically on their first call.
+      parameters:
+      - name: x-whiteroom-agent
+        in: header
+        required: false
+        description: 'Explicit agent identifier. If omitted, the proxy infers an ID from the system prompt.'
+        schema:
+          type: string
+      - name: x-whiteroom-fleet
+        in: header
+        required: false
+        description: Fleet identifier. Defaults to "default".
+        schema:
+          type: string
+          default: default
+      - name: anthropic-version
+        in: header
+        required: false
+        description: Anthropic API version string.
+        schema:
+          type: string
+          default: '2023-06-01'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/MessagesRequest"
+      responses:
+        '200':
+          description: Proxied response from the upstream LLM
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MessagesResponse"
+        '401':
+          description: Missing x-api-key header
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Wait and retry after the Retry-After header. See https://whiteroom.tech/docs.html#errors.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/GovernanceBlock"
+        '500':
+          description: Internal server error or upstream failure
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/{proxyKey}/v1/messages":
+    post:
+      operationId: proxyMessagesWithKey
+      summary: Anthropic proxy via personalized proxy key URL
+      security:
+      - ApiKeyHeader: []
+      description: >
+        Same as /v1/messages, but the proxy key in the URL path automatically resolves the fleet. No x-whiteroom-fleet
+        header needed. Your proxy key (sk-wr-xxxxx) is on the Fleet key page in the dashboard.
+      parameters:
+      - name: proxyKey
+        in: path
+        required: true
+        description: Your personalized proxy key (starts with sk-wr-).
+        schema:
+          type: string
+          pattern: "^sk-wr-"
+      - name: x-whiteroom-agent
+        in: header
+        required: false
+        description: Explicit agent identifier.
+        schema:
+          type: string
+      - name: anthropic-version
+        in: header
+        required: false
+        schema:
+          type: string
+          default: '2023-06-01'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/MessagesRequest"
+      responses:
+        '200':
+          description: Proxied response from the upstream LLM
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MessagesResponse"
+        '400':
+          description: Invalid proxy key format
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Unknown proxy key or missing API key
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Wait and retry after the Retry-After header. See https://whiteroom.tech/docs.html#errors.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/GovernanceBlock"
+  "/{proxyKey}/v1/chat/completions":
+    post:
+      operationId: proxyChatCompletionsWithKey
+      summary: OpenAI proxy via personalized proxy key URL
+      security:
+      - ApiKeyHeader: []
+      description: 'Same as /v1/chat/completions, but the proxy key in the URL path automatically resolves
+        the fleet.'
+      parameters:
+      - name: proxyKey
+        in: path
+        required: true
+        description: Your personalized proxy key (starts with sk-wr-).
+        schema:
+          type: string
+          pattern: "^sk-wr-"
+      - name: x-whiteroom-agent
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Proxied response from the upstream LLM
+        '401':
+          description: Unknown proxy key or missing API key
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Wait and retry after the Retry-After header. See https://whiteroom.tech/docs.html#errors.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/GovernanceBlock"
+  "/api/white-room":
+    post:
+      operationId: whiteRoomAction
+      summary: Action dispatch endpoint
+      security:
+      - ApiKeyHeader: []
+      - BearerAuth: []
+      - {}
+      description: >
+        Single endpoint for WhiteRoom management operations. The `action` field in the request body selects
+        the operation. Most actions need auth (x-api-key or Bearer token). list_fleets returns only fleets
+        the caller's key owns.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - "$ref": "#/components/schemas/TokenLoginRequest"
+              - "$ref": "#/components/schemas/RegisterAgentRequest"
+              - "$ref": "#/components/schemas/CompleteTaskRequest"
+              - "$ref": "#/components/schemas/FleetReportRequest"
+              - "$ref": "#/components/schemas/ListFleetsRequest"
+              - "$ref": "#/components/schemas/StoreKeyRequest"
+              - "$ref": "#/components/schemas/ListKeysRequest"
+              - "$ref": "#/components/schemas/DeleteKeyRequest"
+              discriminator:
+                propertyName: action
+                mapping:
+                  token_login: "#/components/schemas/TokenLoginRequest"
+                  register_agent: "#/components/schemas/RegisterAgentRequest"
+                  complete_task: "#/components/schemas/CompleteTaskRequest"
+                  fleet_report: "#/components/schemas/FleetReportRequest"
+                  list_fleets: "#/components/schemas/ListFleetsRequest"
+                  store_key: "#/components/schemas/StoreKeyRequest"
+                  list_keys: "#/components/schemas/ListKeysRequest"
+                  delete_key: "#/components/schemas/DeleteKeyRequest"
+      responses:
+        '200':
+          description: >
+            Action result. On success, shape varies by action. On state conflict (e.g. agent already registered),
+            returns ActionError with HTTP 200.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - "$ref": "#/components/schemas/ActionError"
+                - "$ref": "#/components/schemas/TokenLoginResponse"
+                - "$ref": "#/components/schemas/RegisterAgentResponse"
+                - "$ref": "#/components/schemas/CompleteTaskResponse"
+                - "$ref": "#/components/schemas/FleetReportResponse"
+                - "$ref": "#/components/schemas/ListFleetsResponse"
+                - "$ref": "#/components/schemas/StoreKeyResponse"
+                - "$ref": "#/components/schemas/ListKeysResponse"
+                - "$ref": "#/components/schemas/DeleteKeyResponse"
+        '400':
+          description: Missing required fields or unknown action
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Unauthorized — API key does not match the fleet's registered key
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+components:
+  securitySchemes:
+    ApiKeyHeader:
+      type: apiKey
+      in: header
+      name: x-api-key
+    BearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: string
+        details:
+          type: string
+    ActionError:
+      type: object
+      description: 'Returned with HTTP 200 when an action can''t be applied in the agent''s current state.'
+      required:
+      - error
+      properties:
+        error:
+          type: string
+          examples:
+          - Agent 'alpha' already registered in fleet 'default'.
+    GovernanceBlock:
+      type: object
+      required:
+      - type
+      - error
+      - whiteroom
+      properties:
+        type:
+          type: string
+          const: error
+        error:
+          type: object
+          required:
+          - type
+          - message
+          properties:
+            type:
+              type: string
+            message:
+              type: string
+        whiteroom:
+          type: object
+          required:
+          - reason
+          properties:
+            reason:
+              type: string
+              description: Why WhiteRoom answered. Retry after the Retry-After header.
+            agentId:
+              type: string
+    Agent:
+      type: object
+      properties:
+        agentId:
+          type: string
+        role:
+          type: string
+          enum:
+          - worker
+          - supervisor
+        status:
+          type: string
+          description: The agent's current state.
+        totalWorkMinutes:
+          type: number
+        totalTokens:
+          type: integer
+        totalTasks:
+          type: integer
+    Task:
+      type: object
+      properties:
+        taskId:
+          type: string
+        taskName:
+          type: string
+        minutesSpent:
+          type: number
+        tokensUsed:
+          type: integer
+        completedAt:
+          type: string
+          format: date-time
+    AuditEvent:
+      type: object
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        type:
+          type: string
+    MessagesRequest:
+      type: object
+      required:
+      - model
+      - messages
+      - max_tokens
+      properties:
+        model:
+          type: string
+          example: claude-sonnet-4-20250514
+        messages:
+          type: array
+          items:
+            type: object
+            required:
+            - role
+            - content
+            properties:
+              role:
+                type: string
+                enum:
+                - user
+                - assistant
+              content:
+                type: string
+        system:
+          oneOf:
+          - type: string
+          - type: array
+            items:
+              type: object
+        max_tokens:
+          type: integer
+        metadata:
+          type: object
+          properties:
+            task_name:
+              type: string
+    MessagesResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          const: message
+        role:
+          type: string
+          const: assistant
+        content:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+              text:
+                type: string
+        model:
+          type: string
+        usage:
+          type: object
+          properties:
+            input_tokens:
+              type: integer
+            output_tokens:
+              type: integer
+    AgentId:
+      type: string
+      maxLength: 64
+      pattern: "^[a-zA-Z0-9._-]+$"
+    FleetId:
+      type: string
+      maxLength: 64
+      pattern: "^[a-zA-Z0-9._-]+$"
+    ActionBase:
+      type: object
+      required:
+      - action
+      properties:
+        action:
+          type: string
+        fleet_id:
+          "$ref": "#/components/schemas/FleetId"
+    TokenLoginRequest:
+      allOf:
+      - "$ref": "#/components/schemas/ActionBase"
+      - type: object
+        required:
+        - action
+        - fleet_token
+        properties:
+          action:
+            const: token_login
+          fleet_token:
+            type: string
+            maxLength: 128
+            pattern: "^wr_"
+    RegisterAgentRequest:
+      allOf:
+      - "$ref": "#/components/schemas/ActionBase"
+      - type: object
+        required:
+        - action
+        - agent_id
+        properties:
+          action:
+            const: register_agent
+          agent_id:
+            "$ref": "#/components/schemas/AgentId"
+          agent_role:
+            type: string
+            default: worker
+          llm_endpoint:
+            type: string
+            format: uri
+    CompleteTaskRequest:
+      allOf:
+      - "$ref": "#/components/schemas/ActionBase"
+      - type: object
+        required:
+        - action
+        - agent_id
+        - task_name
+        properties:
+          action:
+            const: complete_task
+          agent_id:
+            "$ref": "#/components/schemas/AgentId"
+          task_name:
+            type: string
+          minutes_spent:
+            type: number
+            default: 30
+          tokens_used:
+            type: integer
+            default: 0
+    FleetReportRequest:
+      allOf:
+      - "$ref": "#/components/schemas/ActionBase"
+      - type: object
+        required:
+        - action
+        properties:
+          action:
+            const: fleet_report
+    ListFleetsRequest:
+      allOf:
+      - "$ref": "#/components/schemas/ActionBase"
+      - type: object
+        required:
+        - action
+        properties:
+          action:
+            const: list_fleets
+    TokenLoginResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          const: true
+        fleetId:
+          type: string
+        report:
+          "$ref": "#/components/schemas/FleetReportResponse"
+    RegisterAgentResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          const: true
+        agent:
+          "$ref": "#/components/schemas/Agent"
+        fleetToken:
+          type: string
+          description: 'One-time fleet token for dashboard login. Save this value.'
+        message:
+          type: string
+    CompleteTaskResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          const: true
+        task:
+          "$ref": "#/components/schemas/Task"
+        message:
+          type: string
+    FleetReportResponse:
+      type: object
+      properties:
+        fleetId:
+          type: string
+        agentCount:
+          type: integer
+        status:
+          type: object
+          properties:
+            working:
+              type: array
+              items:
+                type: string
+            idle:
+              type: array
+              items:
+                type: string
+        totals:
+          type: object
+          properties:
+            workMinutes:
+              type: number
+            tokens:
+              type: integer
+            tasks:
+              type: integer
+        energySavings:
+          type: object
+          properties:
+            estimatedTokensSaved:
+              type: integer
+            estimatedCostSaved:
+              type: string
+            estimatedEnergySaved:
+              type: string
+        compliance:
+          type: object
+          properties:
+            allAgentsWithinLimits:
+              type: boolean
+        recentAudit:
+          type: array
+          items:
+            "$ref": "#/components/schemas/AuditEvent"
+    ListFleetsResponse:
+      type: object
+      properties:
+        fleets:
+          type: array
+          items:
+            type: object
+            properties:
+              fleetId:
+                type: string
+              agentCount:
+                type: integer
+              agents:
+                type: array
+                items:
+                  type: string
+    StoreKeyRequest:
+      allOf:
+      - "$ref": "#/components/schemas/ActionBase"
+      - type: object
+        required:
+        - action
+        - api_key
+        properties:
+          action:
+            const: store_key
+          api_key:
+            type: string
+            description: >
+              Your Anthropic or OpenAI API key. Used to detect the provider and generate a secure hash.
+              The full key is never stored.
+    ListKeysRequest:
+      allOf:
+      - "$ref": "#/components/schemas/ActionBase"
+      - type: object
+        required:
+        - action
+        properties:
+          action:
+            const: list_keys
+    DeleteKeyRequest:
+      allOf:
+      - "$ref": "#/components/schemas/ActionBase"
+      - type: object
+        required:
+        - action
+        - key_prefix
+        properties:
+          action:
+            const: delete_key
+          key_prefix:
+            type: string
+            description: The sk-wr- prefix of the proxy key to delete.
+    StoreKeyResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          const: true
+        proxyKey:
+          type: string
+          description: >
+            Your personalized proxy key (sk-wr-xxxxx). Use this in your base URL: https://proxy.whiteroom.tech/sk-wr-xxxxx
+        provider:
+          type: string
+          enum:
+          - anthropic
+          - openai
+        keyHint:
+          type: string
+          description: Last 4 characters of the registered API key.
+        proxyUrl:
+          type: string
+          format: uri
+          description: Full proxy URL ready to use as your base URL.
+    ListKeysResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          const: true
+        keys:
+          type: array
+          items:
+            type: object
+            properties:
+              wrKey:
+                type: string
+              provider:
+                type: string
+              keyHint:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+    DeleteKeyResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          const: true
