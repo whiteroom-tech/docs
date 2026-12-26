@@ -13,7 +13,9 @@ info:
 security: []
 servers:
 - url: https://proxy.whiteroom.tech
-  description: Production
+  description: Production (US)
+- url: https://eu.proxy.whiteroom.tech
+  description: Production (EU)
 paths:
   "/":
     get:
@@ -307,7 +309,326 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/api/audit-feed":
+    get:
+      operationId: getAuditFeed
+      summary: Audit events for your security tool
+      security:
+      - BearerAuth: []
+      description: >
+        The fleet's audit events, oldest first, a page at a time. Takes only the fleet's log key, which the
+        owner makes in Settings under Audit log feed. Save `cursor` from each reply and send it with the next
+        request. When there's nothing new, the page is empty and the cursor stays the same. An event can arrive
+        twice, so drop repeats by `id`. Events never hold prompts, replies, tool inputs or results, keywords or
+        credentials. The feed leaves fields out, so it can't prove an event is unchanged. For proof, use the
+        signed export in the dashboard. At most 60 requests a minute for each key.
+      parameters:
+      - name: cursor
+        in: query
+        description: The cursor from an earlier reply. Leave it out to start at the oldest event kept.
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 1000
+      responses:
+        '200':
+          description: One page of events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fleetId, trailId, events, cursor, hasMore]
+                properties:
+                  fleetId:
+                    type: string
+                  trailId:
+                    type: string
+                    description: A reset starts a new trail with a new ID.
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, seq, type, time, details]
+                      properties:
+                        id:
+                          type: string
+                          description: The same each time the event is sent.
+                        seq:
+                          type: integer
+                          description: The event's number in the trail, with no gaps.
+                        type:
+                          type: string
+                        time:
+                          type: string
+                          format: date-time
+                        details:
+                          type: object
+                          additionalProperties: true
+                  cursor:
+                    type: string
+                  hasMore:
+                    type: boolean
+                    description: True when there are more events to read now.
+        '400':
+          description: The cursor or limit isn't valid (`reason` is `bad_cursor` or `bad_limit`)
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Not the fleet's log key
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '403':
+          description: The cursor belongs to another fleet
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '409':
+          description: History tracking hasn't started for this fleet
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '410':
+          description: >
+            The trail was reset (`trail_reset`) or events after the cursor were removed (`events_removed`).
+            Carry on with `restartCursor`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, reason, trailId, nextEvent, restartCursor]
+                properties:
+                  error:
+                    type: string
+                  reason:
+                    enum: [trail_reset, events_removed]
+                  trailId:
+                    type: string
+                  nextEvent:
+                    type: [object, 'null']
+                    description: The next event kept, or null when there is none.
+                    properties:
+                      seq:
+                        type: integer
+                      time:
+                        type: string
+                        format: date-time
+                  restartCursor:
+                    type: string
+                    description: Send this to carry on from there.
+        '429':
+          description: Too many requests. Wait the seconds in Retry-After.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: The feed is busy or unavailable. Wait the seconds in Retry-After and send the same cursor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/api/tool-check":
+    post:
+      operationId: checkTool
+      summary: May this agent use this tool now?
+      security:
+      - BearerAuth: []
+      description: >
+        For a gateway in front of a tool server. The WhiteRoom gateway makes these calls for you. Run the tool
+        only on a 200 with `decision` set to allow and `repeat` set to false. On anything else, don't run it. A
+        repeated `call_id` returns the first decision. A tool is blocked when the agent is paused or stopped, or
+        when one of its Block tools rules in Enforce names the tool. Rules with targets, and rules where Resume
+        approves the call, don't apply here. Never send the tool's inputs. At most 600 a minute for each agent.
+      parameters:
+      - "$ref": "#/components/parameters/AgentKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tool, call_id]
+              properties:
+                tool:
+                  type: string
+                  pattern: "^[A-Za-z0-9_.-]{1,128}$"
+                call_id:
+                  type: string
+                  pattern: "^[A-Za-z0-9_.-]{1,128}$"
+                  description: Made by the gateway, new for each call.
+      responses:
+        '200':
+          description: The decision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fleet, server, agent, decision, repeat]
+                properties:
+                  fleet:
+                    type: string
+                    description: Check that the fleet, server and agent match your gateway's own settings.
+                  server:
+                    type: string
+                  agent:
+                    type: string
+                  decision:
+                    enum: [allow, block]
+                  reason:
+                    enum: [paused, stopped, rule]
+                  message:
+                    type: string
+                  names:
+                    type: array
+                    items:
+                      type: string
+                    description: The tool's names the rules were compared with.
+                  repeat:
+                    type: boolean
+        '400':
+          "$ref": "#/components/responses/ToolRefused"
+        '401':
+          "$ref": "#/components/responses/ToolRefused"
+        '402':
+          "$ref": "#/components/responses/ToolRefused"
+        '403':
+          "$ref": "#/components/responses/ToolRefused"
+        '409':
+          "$ref": "#/components/responses/ToolRefused"
+        '429':
+          "$ref": "#/components/responses/ToolRefused"
+        '503':
+          "$ref": "#/components/responses/ToolRefused"
+  "/api/tool-list":
+    post:
+      operationId: listBlockedTools
+      summary: Which of these tools are blocked for this agent
+      security:
+      - BearerAuth: []
+      description: So a gateway can hide them. Records nothing, so check each call anyway.
+      parameters:
+      - "$ref": "#/components/parameters/AgentKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tools]
+              properties:
+                tools:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: The blocked tools
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fleet, server, agent, blocked]
+                properties:
+                  fleet:
+                    type: string
+                    description: Check that the fleet, server and agent match your gateway's own settings.
+                  server:
+                    type: string
+                  agent:
+                    type: string
+                  blocked:
+                    type: array
+                    items:
+                      type: string
+        '400':
+          "$ref": "#/components/responses/ToolRefused"
+        '401':
+          "$ref": "#/components/responses/ToolRefused"
+        '402':
+          "$ref": "#/components/responses/ToolRefused"
+        '403':
+          "$ref": "#/components/responses/ToolRefused"
+        '429':
+          "$ref": "#/components/responses/ToolRefused"
+        '503':
+          "$ref": "#/components/responses/ToolRefused"
+  "/api/tool-result":
+    post:
+      operationId: reportToolResult
+      summary: How an allowed tool call ended
+      security:
+      - BearerAuth: []
+      description: >
+        Takes the connector key only. Sending the same report again is fine. A different report for the same call
+        is refused. Never send the tool's result.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [call_id, result, duration_ms]
+              properties:
+                call_id:
+                  type: string
+                result:
+                  enum: [ok, tool_error, server_error, not_sent, unknown, input_required]
+                duration_ms:
+                  type: integer
+                  minimum: 0
+                  maximum: 86400000
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+        '400':
+          "$ref": "#/components/responses/ToolRefused"
+        '401':
+          "$ref": "#/components/responses/ToolRefused"
+        '404':
+          "$ref": "#/components/responses/ToolRefused"
+        '409':
+          "$ref": "#/components/responses/ToolRefused"
+        '429':
+          "$ref": "#/components/responses/ToolRefused"
+        '503':
+          "$ref": "#/components/responses/ToolRefused"
 components:
+  parameters:
+    AgentKey:
+      name: X-WhiteRoom-Key
+      in: header
+      required: true
+      description: The agent's own WhiteRoom key, made for that one agent. The connector key goes in Authorization.
+      schema:
+        type: string
+  responses:
+    ToolRefused:
+      description: >
+        Not checked or not saved, and `reason` says why. Don't run the tool. If the reply has a Retry-After
+        header, wait that many seconds before you try again.
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
   securitySchemes:
     ApiKeyHeader:
       type: apiKey

@@ -9,6 +9,8 @@ It sits between your agents and the models they call. It checks every call again
 - [Set up WhiteRoom](guides/setup.md)
 - [Rules](guides/rules.md): what each rule catches, and what it doesn't
 - [When a call fails](guides/errors.md): when to retry, and when to change a setting
+- [Send audit events to your security tool](guides/audit-log-feed.md)
+- [Check your agents' tool calls](guides/tool-connectors.md): run the WhiteRoom gateway in front of an MCP server
 - [API reference](openapi.yaml) (OpenAPI)
 - [Command line](https://github.com/whiteroom-tech/cli): test an agent in the Sandbox, or require a passing test in CI
 

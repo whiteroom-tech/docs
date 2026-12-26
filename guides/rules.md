@@ -2,8 +2,9 @@
 
 You set rules in Controls in the dashboard. Each rule is Off, Watch or Enforce. Watch shows what the rule would catch and stops nothing. Enforce alerts you or blocks the call.
 
-- **Data protection:** Tool list, Keywords, Where tools can send data, Outside content, then send data, and Data deletion.
-- **Cost & reliability:** Spend cap, Call rate, Model allowlist, Loop breaker and Model routing.
+- **Data protection:** Tool list, Keywords, Where tools can send data, Outside content, then send data, [Sensitive data](#sensitive-data) and Data deletion.
+- **Procedure:** [Require a step first](#require-a-step-first) and [Limit a tool's values](#limit-a-tools-values).
+- **Cost & reliability:** Spend cap, Call rate, Model allowlist, Loop breaker, Repeated blocks, Old tool results and Model routing.
 
 Tool rules also check streamed replies and AWS Bedrock replies. Keyword rules on incoming data also check the history WhiteRoom keeps compact.
 
@@ -22,6 +23,26 @@ A blocked call gets a 403 with reason `destination_not_allowed` and the message 
 ## Outside content, then send data
 
 A web page, email or file can carry hidden instructions. You pick the tools that read outside content and the tools that send data out. This rule alerts you when an agent uses one of the first, then one of the second, in the same run. Your provider's web search and web fetch always count as outside content. It only alerts, once per run, and can't block.
+
+## Sensitive data
+
+This rule looks for Social Security numbers, card numbers and access keys in what your agent sends to the model. Pick any or all of the three. In Watch, you see what it finds. In Enforce, it alerts you or blocks the call before the model gets it. WhiteRoom records the kind of data and where it was found, never the value.
+
+It reads the system prompt, user messages, tool results, tool inputs and text documents. It doesn't read images, PDFs or the results of tools your provider runs, such as web search. It can miss a number or flag one that isn't sensitive, so start in Watch.
+
+A blocked call gets a 403 with reason `sensitive_data_found`. The conversation stays blocked until your app removes the number or key, or starts a new conversation.
+
+## Require a step first
+
+Pick a tool and the step that must come before it, such as `verify_identity` before `approve_payment`. If the agent asks for the tool and no result from the first step is in the conversation, the rule alerts you or blocks the reply, so the tool never runs. It checks that the step returned a result, not that it succeeded.
+
+A blocked call gets a 403 with reason `step_missing`.
+
+## Limit a tool's values
+
+Pick a tool and one of its fields, then set a maximum or a list of allowed values, such as a refund `amount` up to 500. If the agent asks for more, or for a value that isn't on the list, the rule alerts you or blocks the reply. A missing value, or one it can't read, counts as over the limit.
+
+A blocked call gets a 403 with reason `value_over_limit` or `value_unreadable`. Keep the exact limit in your payment system too.
 
 ## Data deletion
 
