@@ -22,6 +22,10 @@ export OPENAI_BASE_URL=https://proxy.whiteroom.tech/<your-proxy-key>/v1
 
 WhiteRoom also supports Azure OpenAI and AWS Bedrock, including streaming. Google Gemini, Mistral, Groq, Together, Fireworks and OpenRouter work through the same proxy. The Fleet key page has the line for yours.
 
+## EU accounts
+
+Sign in at [eu.app.whiteroom.tech](https://eu.app.whiteroom.tech/sign-in). In every address in these guides, use `https://eu.proxy.whiteroom.tech` in place of `https://proxy.whiteroom.tech`.
+
 ## Python
 
 ```python
