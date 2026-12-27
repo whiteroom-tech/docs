@@ -309,6 +309,67 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/api/action-reports":
+    post:
+      operationId: reportAction
+      summary: Report what happened to an action
+      description: >
+        Your system tells WhiteRoom that an action an agent worked on, such as
+        a claim payment, was proposed, approved, declined, completed or failed.
+        Each report is saved in the fleet's signed audit trail. Takes only the
+        fleet's report key, which the owner makes in Settings and which opens
+        nothing else. Keep it on your server: an agent that has it could report
+        its own approvals. Use opaque references, never names, amounts or
+        account numbers; a field not listed here is refused. Keep each report
+        until you get a 200. Sending the same report again is safe. At most 120
+        reports a minute per fleet. To correct a report, send a full one with a
+        new `report_id` and `replaces`. To take one back, send `voids`.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/ActionReport"
+                - $ref: "#/components/schemas/ActionReportVoid"
+      responses:
+        "200":
+          description: Saved, or already saved (`repeat` true)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [saved, repeat, report_id]
+                properties:
+                  saved: { type: boolean, enum: [true] }
+                  repeat: { type: boolean }
+                  report_id: { type: string }
+        "400":
+          description: A wrong, missing or unknown field (`reason` bad_report). Fix it; don't retry.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401":
+          description: Not the fleet's report key, or one that was replaced
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: The agent (`reason` unknown_agent) or the report to correct or void (unknown_report) doesn't exist
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: >
+            Don't retry; a person should look. `reason` is id_reused,
+            action_fields_changed, already_corrected, already_voided,
+            too_many_reports, fleet_closed or not_tracked.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: The report is over 8 KB
+        "429":
+          description: Too many reports, or too many wrong keys. Wait for Retry-After.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: The report wasn't saved. Send it again with the same `report_id`.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
   "/api/audit-feed":
     get:
       operationId: getAuditFeed
@@ -638,6 +699,38 @@ components:
       type: http
       scheme: bearer
   schemas:
+    ActionReference:
+      type: string
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$"
+    ActionReport:
+      type: object
+      additionalProperties: false
+      required: [report_id, action_id, case_ref, action_type, agent_id, status, version, terms_ref, occurred_at]
+      properties:
+        report_id: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: Your ID for this report. Send the same one again when you retry. }
+        action_id: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: Shared by every report on one action. }
+        case_ref: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: The claim or case. }
+        action_type: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: Such as claim_payment. }
+        agent_id: { type: string, maxLength: 128, description: "The agent's name in WhiteRoom. It must already be in the fleet." }
+        status: { type: string, enum: [proposed, approved, declined, completed, failed] }
+        version: { type: integer, minimum: 1, maximum: 1000000, description: "Goes up when the amount, payee or terms change." }
+        terms_ref: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: Your reference for the exact terms of this version. }
+        occurred_at: { type: string, format: date-time, description: "When it happened, in UTC (ending in Z). At most 5 minutes ahead." }
+        replaces: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: The report this one corrects. }
+        approval_required: { type: boolean, description: Required when proposed. }
+        reverses_action_id: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: "Proposed only: the action this one reverses." }
+        by_ref: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: "Required when approved or declined: who decided." }
+        by_type: { type: string, enum: [person, system], description: Required when approved or declined. }
+        approval_ref: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: Approved or declined only. }
+        receipt_ref: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: Completed only. }
+    ActionReportVoid:
+      type: object
+      additionalProperties: false
+      required: [report_id, voids, reason]
+      properties:
+        report_id: { $ref: "#/components/schemas/ActionReference" }
+        voids: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: The report to take back. }
+        reason: { type: string, enum: [sent_in_error] }
     Error:
       type: object
       required:
