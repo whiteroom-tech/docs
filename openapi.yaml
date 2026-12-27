@@ -359,7 +359,7 @@ paths:
           description: >
             Don't retry; a person should look. `reason` is id_reused,
             action_fields_changed, already_corrected, already_voided,
-            too_many_reports, fleet_closed or not_tracked.
+            too_many_reports, no_fleet, fleet_closed or not_tracked.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "413":
           description: The report is over 8 KB
