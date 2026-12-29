@@ -82,3 +82,12 @@ A file covers up to 92 days, 1,000 completions and 20,000 reports. Past that, ch
 ```sh
 node check-auditor-file.mjs signed-data.json --csv file.csv --key <WhiteRoom's public key>
 ```
+
+If you run it from another script, check the exit code:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every check passed, and the key you gave signed the file. |
+| 1 | A check failed. |
+| 2 | A file couldn't be read, or the command is wrong. |
+| 3 | The checks passed, but not who signed the file: you left out `--key`, or it was signed with a temporary key. |

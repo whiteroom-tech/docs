@@ -122,6 +122,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        '402':
+          "$ref": "#/components/responses/PlanRefused"
         '429':
           description: Wait and retry after the Retry-After header. See https://whiteroom.tech/docs.html#errors.
           content:
@@ -188,6 +190,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        '402':
+          "$ref": "#/components/responses/PlanRefused"
         '429':
           description: Wait and retry after the Retry-After header. See https://whiteroom.tech/docs.html#errors.
           content:
@@ -230,6 +234,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        '402':
+          "$ref": "#/components/responses/PlanRefused"
         '429':
           description: Wait and retry after the Retry-After header. See https://whiteroom.tech/docs.html#errors.
           content:
@@ -682,6 +688,14 @@ components:
       schema:
         type: string
   responses:
+    PlanRefused:
+      description: >
+        Your plan or key doesn't allow the call, so it wasn't sent on. Don't retry. `whiteroom.reason` is one of
+        quota_exceeded, plan_free, suspended, unclaimed, revoked, not_available or sandbox_daily_limit.
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/GovernanceBlock"
     ToolRefused:
       description: >
         Not checked or not saved, and `reason` says why. Don't run the tool. If the reply has a Retry-After
@@ -711,7 +725,7 @@ components:
         action_id: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: Shared by every report on one action. }
         case_ref: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: The claim or case. }
         action_type: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: Such as claim_payment. }
-        agent_id: { type: string, maxLength: 128, description: "The agent's name in WhiteRoom. It must already be in the fleet." }
+        agent_id: { type: string, pattern: "^[a-zA-Z0-9_.:@-]{1,128}$", description: "The agent's name in WhiteRoom. It must already be in the fleet." }
         status: { type: string, enum: [proposed, approved, declined, completed, failed] }
         version: { type: integer, minimum: 1, maximum: 1000000, description: "Goes up when the amount, payee or terms change." }
         terms_ref: { allOf: [{ $ref: "#/components/schemas/ActionReference" }], description: Your reference for the exact terms of this version. }
@@ -847,7 +861,17 @@ components:
                 - user
                 - assistant
               content:
-                type: string
+                description: Text, or a list of content blocks such as text, image, tool_use and tool_result.
+                oneOf:
+                - type: string
+                - type: array
+                  items:
+                    type: object
+                    required:
+                    - type
+                    properties:
+                      type:
+                        type: string
         system:
           oneOf:
           - type: string

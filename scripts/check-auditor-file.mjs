@@ -6,6 +6,9 @@
 // It checks the signature and the evidence's fingerprint, rebuilds the CSV and the counts from the signed data, and
 // compares your CSV with the rebuilt one. Without --key it uses the key inside the file: that shows the file wasn't
 // changed after it was signed, not who signed it. Ask WhiteRoom for the key used in your region.
+//
+// Exit codes: 0 every check passed and WhiteRoom's key signed it, 1 a check failed, 2 a file couldn't be read or the
+// command is wrong, 3 the checks passed but not who signed it (no --key, or a temporary key).
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -59,6 +62,10 @@ try {
   ({ file, signature } = JSON.parse(readFileSync(args[0], "utf8")));
   if (!file?.evidence || !signature) throw new Error("it has no file or signature");
 } catch (e) { console.error(`${args[0]} isn't an auditor file's signed data: ${e.message}`); process.exit(2); }
+let csv = null;
+if (csvPath) {
+  try { csv = readFileSync(csvPath); } catch (err) { console.error(`Couldn't read ${csvPath}: ${err.message}`); process.exit(2); }
+}
 const e = file.evidence;
 if (e.fileVersion !== 1) { console.error(`This script reads file version 1, and this file is version ${e.fileVersion}. Get the newest script.`); process.exit(2); }
 
@@ -69,9 +76,11 @@ say(attempt(() => signature.kind === "action_file" && signature.schema === 1 && 
 say(sha256(stable(e)) === file.evidenceSha256, "Evidence fingerprint");
 say(attempt(() => stable(recount(e)) === stable(e.counts)), "Counts match the reports listed");
 say(attempt(() => sha256(rebuildCsv(e)) === file.csvSha256), "CSV rebuilt from the signed data has the signed fingerprint");
-if (csvPath) say(sha256(readFileSync(csvPath)) === file.csvSha256, `${csvPath} is the CSV that was signed`);
+if (csv) say(sha256(csv) === file.csvSha256, `${csvPath} is the CSV that was signed`);
 
-console.log(`\n${e.actionType}, ${e.period.from} to ${e.period.to} (${e.period.timeZone}), fleet ${e.fleetId}, up to event ${e.trail.throughSeq}. ${e.completions.length} completions. Signed ${signature.signedAt}.`);
+const summary = attempt(() => `\n${e.actionType}, ${e.period.from} to ${e.period.to} (${e.period.timeZone}), fleet ${e.fleetId}, up to event ${e.trail.throughSeq}. ${e.completions.length} completions. Signed ${signature.signedAt}.`);
+if (summary) console.log(summary);
+else say(false, "The file has its period, trail and completions");
 if (!trustedKey) console.log("Checked with the key inside the file. Pass --key with WhiteRoom's published key to check who signed it.");
 if (signature.ephemeralKey) console.log("Signed with a temporary key, so it can't be tied to WhiteRoom.");
-process.exit(failed ? 1 : 0);
+process.exit(failed ? 1 : !trustedKey || signature.ephemeralKey ? 3 : 0);

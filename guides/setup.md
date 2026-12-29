@@ -42,6 +42,26 @@ client = anthropic.Anthropic(
 
 The headers are optional, but rules need to know which agent is calling, so name each one. Use a new run ID for each job.
 
+## Keep the key out of the URL
+
+Some proxies and tools log the full URL of each request. To keep your WhiteRoom key out of those logs, leave it out of the base URL and send it in the `X-WhiteRoom-Key` header. This works for Anthropic and OpenAI clients that let you add headers:
+
+```python
+import os
+
+import anthropic
+
+client = anthropic.Anthropic(
+    base_url="https://proxy.whiteroom.tech",
+    default_headers={
+        "X-WhiteRoom-Key": os.environ["WHITEROOM_PROXY_KEY"],
+        "x-whiteroom-agent": "claims-intake",
+    },
+)
+```
+
+For OpenAI, the base URL is `https://proxy.whiteroom.tech/v1`. Your provider key stays where it is.
+
 ## LangChain and CrewAI
 
 Set the base URL before you import the framework:
